@@ -158,9 +158,15 @@ def test_plantilla_llena_con_fichaje_pone_a_la_venta_al_peor_suplente(monkeypatc
 
 def test_recien_comprado_no_se_intenta_vender(monkeypatch):
     c = _ctx(_squad())
-    c.owner_info = {5: {"date": time.time() - 100}, 6: {"date": time.time() - 90_000}}
+    now = time.time()
+    c.owner_info = {5: {"date": now - 100}, 6: {"date": now - 8 * 86400},
+                    7: {"date": now - 3 * 86400, "price": 1, "lockedUntil": now + 4 * 86400},
+                    8: {"date": now - 3 * 86400, "price": 1, "lockedUntil": now - 60}}
     assert stages._held_too_recently(c, 5) is True
     assert stages._held_too_recently(c, 6) is False
+    # El bloqueo real de la liga (7 días) manda sobre cualquier suposición.
+    assert stages._held_too_recently(c, 7) is True
+    assert stages._held_too_recently(c, 8) is False
 
 
 def test_acepta_la_mejor_oferta_no_la_primera(monkeypatch):

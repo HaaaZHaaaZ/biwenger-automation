@@ -75,6 +75,8 @@ def save_outputs(ctx, now):
         "offer_retracted": "↩️ Oferta propia retirada #{offer_id}",
         "sell_sub": "✅ En venta: {player_name} (€{price:,})",
         "buy_offer_created": "🔵 Puja por {player_name}: €{amount:,}",
+        "invest_offer_created": "📈 Inversión en {player_name}: €{amount:,}",
+        "buy_skipped_funds": "⚠️ Sin saldo para {player_name}: puja €{amount:,}, disponible €{available:,}",
         "lineup_set": "✅ Alineación: {formation}",
         "lineup_blocked": "🔒 Alineación bloqueada: {reason}",
         "lineup_skipped": "⏸ Alineación sin cambios ({reason})",
@@ -148,9 +150,21 @@ def save_outputs(ctx, now):
     else:
         report.append("- Ventas de suplentes: ninguna")
     # Compras
-    buy_actions = [a for a in ctx.actions if a['type'] in ('buy_offer_created', 'buy_failed')]
+    buy_actions = [a for a in ctx.actions if a['type'] in ('buy_offer_created', 'invest_offer_created',
+                                                           'buy_failed', 'buy_skipped_funds')]
     if buy_actions:
-        report.append("- Compras: " + "; ".join(f"{a.get('player_name', a.get('player_id'))}" for a in buy_actions))
+        def _buy_txt(a):
+            txt = f"{a.get('player_name', a.get('player_id'))}"
+            if a.get('amount'):
+                txt += f" (€{a['amount']:,})"
+            if a['type'] == 'invest_offer_created':
+                txt += " [inversión: precio al alza]"
+            if a['type'] == 'buy_failed':
+                txt += " (falló)"
+            if a['type'] == 'buy_skipped_funds':
+                txt += f" NO pujado: solo hay €{a.get('available', 0):,} disponibles"
+            return txt
+        report.append("- Compras: " + "; ".join(_buy_txt(a) for a in buy_actions))
     else:
         report.append("- Compras: sin cupo o sin mejoras")
     # Alineación
@@ -188,6 +202,11 @@ def save_outputs(ctx, now):
     team_max = getattr(ctx, "team_max", cfg.MAX_TEAM_SIZE)
     if len(ctx.squad_ids) + len(ctx.pending_ids) >= team_max:
         incidencias.append(f"Cupo {team_max}/{team_max}: no se puede pujar hasta completar una venta.")
+    if ctx.hours_to_kickoff is not None and 0 < ctx.hours_to_kickoff <= 12.5:
+        incidencias.append(f"Quedan {ctx.hours_to_kickoff} h para el cierre de la jornada: "
+                           "esta puede ser la última alineación que se envíe.")
+    for k, (env_v, file_v) in sorted(cfg.ENV_CONFLICTS.items()):
+        incidencias.append(f"Config: {k}={env_v} viene del entorno y pisa el {file_v} de biwenger/.env.")
     if ctx.balance < 0:
         incidencias.append(f"🚨 SALDO NEGATIVO ({ctx.balance:,}): si sigue así al empezar la jornada, 0 puntos.")
     for a in ctx.actions:
@@ -224,6 +243,11 @@ def run(probe_only=False, live=False):
         ctx.read_only = True
         print("MODO LECTURA: unknown_state presente, no se escribirá")
     print("Modo:", "LIVE" if not DRY_RUN else "DRY-RUN")
+    print(f"Estrategia: colchón {cfg.CUSHION_PCT*100:g} % (mín. €{cfg.CUSHION_MIN:,}) · "
+          f"compras {cfg.MAX_BUYS} · ventas {cfg.MAX_SELLS} · plantilla mín. {cfg.MIN_SQUAD} · "
+          f"inversión {'sí' if cfg.INVEST else 'no'}")
+    for k, (env_v, file_v) in sorted(cfg.ENV_CONFLICTS.items()):
+        print(f"⚠️ Config: {k}={env_v} (entorno) pisa {file_v} (biwenger/.env)")
     log_action("run_mode", {"mode": "LIVE" if not DRY_RUN else "DRY-RUN",
                             "read_only": ctx.read_only, "version": cfg.VERSION}, "info")
     ctx.session = requests.Session()

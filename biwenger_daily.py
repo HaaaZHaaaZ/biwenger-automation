@@ -131,6 +131,11 @@ def run(probe_only=False, live=False):
         ctx.read_only = True
         print("MODO LECTURA: unknown_state presente, no se escribirá")
     print("Modo:", "LIVE" if not DRY_RUN else "DRY-RUN")
+    print(f"Estrategia: colchón {cfg.CUSHION_PCT*100:g} % (mín. €{cfg.CUSHION_MIN:,}) · "
+          f"compras {cfg.MAX_BUYS} · ventas {cfg.MAX_SELLS} · plantilla mín. {cfg.MIN_SQUAD} · "
+          f"inversión {'sí' if cfg.INVEST else 'no'}")
+    for k, (env_v, file_v) in sorted(cfg.ENV_CONFLICTS.items()):
+        print(f"⚠️ Config: {k}={env_v} (entorno) pisa {file_v} (biwenger/.env)")
     log_action("run_mode", {"mode": "LIVE" if not DRY_RUN else "DRY-RUN",
                             "read_only": ctx.read_only, "version": VERSION}, "info")
     ctx.session = requests.Session()

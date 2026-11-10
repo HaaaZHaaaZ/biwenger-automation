@@ -11,6 +11,14 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # ──────────────────────────────────────────────────────────
 
 
+# Variables del .env que el entorno del proceso ya traía con OTRO valor: {clave: (entorno, .env)}.
+# El entorno gana (así se pueden pasar ajustes puntuales), pero un valor heredado sin querer
+# cambia la estrategia en silencio: el 2026-11-10 el cron corría con un colchón del 8 %
+# (del .env global del agente) mientras el .env del proyecto decía 5 %, y dejó pasar fichajes.
+ENV_CONFLICTS = {}
+_SECRET_HINTS = ("PASSWORD", "TOKEN", "EMAIL", "SECRET", "KEY")
+
+
 def _load_dotenv(path):
     """Carga un .env sencillo (KEY=VALUE). No pisa variables ya definidas."""
     if not os.path.exists(path):
@@ -21,7 +29,12 @@ def _load_dotenv(path):
             if not line or line.startswith("#") or "=" not in line:
                 continue
             k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+            k, v = k.strip(), v.strip().strip('"').strip("'")
+            current = os.environ.get(k)
+            if current is None:
+                os.environ[k] = v
+            elif current.strip() != v and not any(h in k.upper() for h in _SECRET_HINTS):
+                ENV_CONFLICTS[k] = (current.strip(), v)
 
 
 _load_dotenv(os.path.join(BASE_DIR, ".env"))
@@ -92,7 +105,7 @@ MAX_LOG_ENTRIES = env_int("BIWENGER_MAX_LOG_ENTRIES", 1500)
 MAX_WRITES = env_int("BIWENGER_MAX_WRITES", 15)
 MAX_BUYS = env_int("BIWENGER_MAX_BUYS", 2)
 MAX_SELLS = env_int("BIWENGER_MAX_SELLS", 6)  # Aumentado de 4 a 6
-MIN_SQUAD = env_int("BIWENGER_MIN_SQUAD", 12)      # nunca bajar de esta plantilla por ventas
+MIN_SQUAD = env_int("BIWENGER_MIN_SQUAD", 13)      # nunca bajar de esta plantilla por ventas
 MAX_SQUAD = env_int("BIWENGER_MAX_SQUAD", 0)       # 0 = sin comprobar tope de plantilla
 # Opción B: con la alineación ya cerrada y el partido cerca, SÍ se puede vender
 # suplentes de score bajo. La restricción de 48h solo aplica si la alineación
@@ -114,7 +127,8 @@ CAPTAIN_MAX_VALUE = env_int("BIWENGER_CAPTAIN_MAX_VALUE", 0)  # 0 = sin tope de 
 BUY_MARGIN = env_float("BIWENGER_BUY_MARGIN", 0.03)  # Reducido de 0.05 a 0.03 para compras más agresivas
 # Mejora mínima del once (puntos esperados por jornada) que justifica gastar en un fichaje.
 MIN_BUY_GAIN = env_float("BIWENGER_MIN_BUY_GAIN", 0.30)
-CUSHION_PCT = env_float("BIWENGER_CUSHION_PCT", 0.05)  # Reducido de 0.08 a 0.05
+# No hay salarios en la liga: basta un colchón fijo. El saldo parado ni puntúa ni renta.
+CUSHION_PCT = env_float("BIWENGER_CUSHION_PCT", 0.01)
 CUSHION_MIN = env_int("BIWENGER_CUSHION_MIN", 500000)
 BID_LOW = env_float("BIWENGER_BID_LOW", 1.04)
 BID_MID = env_float("BIWENGER_BID_MID", 1.10)
@@ -133,6 +147,23 @@ MAX_DROP_PCT = env_float("BIWENGER_MAX_DROP_PCT", 0.08)
 ACCEPT_MACHINE_MIN = env_float("BIWENGER_ACCEPT_MACHINE_MIN", 0.90)  # Reducido de 0.92 a 0.90
 MAX_TEAM_SIZE = env_int("BIWENGER_MAX_TEAM_SIZE", 16)
 
+# Horizonte de un fichaje: se conserva varias jornadas (y 7 días como mínimo por el bloqueo),
+# así que su mejora se mide mezclando la próxima jornada con el valor de fondo.
+BUY_VALUE_WEIGHT = env_float("BIWENGER_BUY_VALUE_WEIGHT", 0.6)
+# Tendencia de precio (fracción diaria). Desempata fichajes y decide ventas e inversiones.
+TREND_GAIN_BONUS = env_float("BIWENGER_TREND_GAIN_BONUS", 10.0)   # +0,10 pts por cada +1 %/día
+TREND_GAIN_CAP = env_float("BIWENGER_TREND_GAIN_CAP", 0.30)
+SELL_TREND = env_float("BIWENGER_SELL_TREND", 0.005)     # suplente prescindible que baja ≥0,5 %/día: se vende
+# Inversión: con hueco y dinero parado, compra jugadores cuyo precio sube con fuerza.
+INVEST = env_bool("BIWENGER_INVEST", True)
+INVEST_MIN_TREND = env_float("BIWENGER_INVEST_MIN_TREND", 0.02)   # ≥2 %/día
+INVEST_MIN_PRICE = env_int("BIWENGER_INVEST_MIN_PRICE", 300000)
+INVEST_MAX_PCT = env_float("BIWENGER_INVEST_MAX_PCT", 0.5)        # parte del disponible por operación
+INVEST_FREE_SLOTS = env_int("BIWENGER_INVEST_FREE_SLOTS", 1)      # huecos que se dejan libres para el once
+MAX_INVEST_BUYS = env_int("BIWENGER_MAX_INVEST_BUYS", 1)
+# Días de bloqueo tras comprar si la API no devuelve owner.lockedUntil (en esta liga son 7).
+HOLD_DAYS = env_float("BIWENGER_HOLD_DAYS", 7)
+
 BAD_STATUS = {"injured", "suspended", "sanctioned"}
 POS_NAMES = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
 
@@ -144,6 +175,7 @@ STATUS_MULT = {
     "injured": 0.00,
     "suspended": 0.00,
     "sanctioned": 0.00,
+    "discarded": 0.00,   # descartado por el entrenador
 }
 
 # Formaciones soportadas: (nombre, DEF, MID, FWD). 1 GK fijo.
@@ -174,7 +206,7 @@ ALT_POS_DELTA = {(2, 3): 0.50, (3, 2): -1.00, (3, 4): -0.25, (4, 2): -0.50, (4, 
 ALT_POS_DELTA_DEFAULT = -0.50
 
 SQUAD_FIELDS = (
-    "players(id,owner(date,price)),"
+    "players(id,owner(*)),"
     "lineup(round,id,type,playersID,reservesID,"
     "players(id,name,position,altPositions,status,fitness,points,price,"
     "team(id,name,slug,nextGames(*))))"

@@ -1,16 +1,17 @@
-# ⚽ Biwenger Auto-Trader v14.2.1
+# ⚽ Biwenger Auto-Trader v15.0.0
 
 > Automatización inteligente del juego Biwenger vía API REST — login, mercado, alineación, ofertas y más.
 
 ![Python](https://img.shields.io/badge/python-3.9+-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 ![Status](https://img.shields.io/badge/status-production-brightgreen.svg)
-![Version](https://img.shields.io/badge/version-14.2.1-blue.svg)
+![Version](https://img.shields.io/badge/version-15.0.0-blue.svg)
 
 ---
 
 ## 📑 Tabla de contenidos
 
+- [Novedades v15.0.0](#-novedades-v1500-2026-11-10)
 - [Novedades v14.2.1](#-novedades-v1421-2026-11-02)
 - [Novedades v14.2.0](#-novedades-v1420-2026-11-01)
 - [Novedades v14.1.0](#-novedades-v1410-2026-11-01)
@@ -30,6 +31,16 @@
 - [Licencia](#-licencia)
 
 ---
+
+## 🆕 Novedades v15.0.0 (2026-11-10)
+
+- **Corregido el orden de `fitness`** (el más reciente va primero): la forma y la probabilidad de jugar pesaban al revés.
+- **Bloqueo real de 7 días** tras comprar (`owner.lockedUntil`): se acabaron las ventas rechazadas con 403.
+- **Tendencia de precio**: vende suplentes prescindibles que pierden valor, desempata fichajes y **invierte** el saldo parado en jugadores al alza cuando sobra hueco.
+- **Fichajes medidos a medio plazo** (próxima jornada 40 % + valor de fondo 60 %).
+- Colchón de saldo del 1 % (antes 5 %) y plantilla mínima de 13.
+
+Detalle y cifras en `CHANGELOG.md` y `docs/scoring.md`.
 
 ## 🆕 Novedades v14.2.1 (2026-11-02)
 

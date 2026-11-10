@@ -108,11 +108,24 @@ class Ctx:
         self.max_user_sales = s.get("marketMaxUserSales") or 0
         self.bids_over_mv = s.get("bidsOverMV", True)
 
-    def simulate(self, squad_ids):
-        """Mejor alineación posible con otra plantilla, con las mismas reglas que recompute()."""
+    def simulate(self, squad_ids, neutral=False):
+        """Mejor alineación posible con otra plantilla, con las mismas reglas que recompute().
+        neutral=True la puntúa con el valor de fondo (medio plazo) en vez de la próxima jornada."""
         from biwenger.scoring import build_smart_lineup
         return build_smart_lineup(squad_ids, self.catalog, self.diff_map, self.games_map,
-                                  multipos=self.multipos, all_fixtures=self.fixtures_complete)
+                                  multipos=self.multipos, all_fixtures=self.fixtures_complete,
+                                  neutral=neutral)
+
+    def lineup_totals(self, squad_ids):
+        """(total próxima jornada, total de fondo) del mejor once de una plantilla."""
+        nxt = self.simulate(squad_ids)[2]
+        val = self.simulate(squad_ids, neutral=True)[2]
+        return (nxt["total"] if nxt else 0.0), (val["total"] if val else 0.0)
+
+    def core_ids(self):
+        """Jugadores que son titulares en la próxima jornada o lo serían a medio plazo."""
+        val = self.simulate(self.squad_ids, neutral=True)[0] or []
+        return set(self.opt_ids) | set(val)
 
     def act(self, kind, **details):
         self.actions.append({"type": kind, **details})

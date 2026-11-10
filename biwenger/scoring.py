@@ -5,8 +5,13 @@ toman datos plano (dicts) y devuelven resultados plano.
 """
 import biwenger.config
 
-# Peso de cada uno de los últimos 5 partidos: el último cuenta más.
-_RECENCY = [1, 1.2, 1.5, 2, 3]
+# Peso de cada uno de los últimos 5 partidos. `fitness` llega con el MÁS RECIENTE PRIMERO
+# (comprobado el 2026-11-10: fitness[0] de cada titular suma los puntos reales de la jornada
+# de cada equipo de la liga, y el estado actual 'doubt'/'injured' aparece en el índice 0).
+# Hasta la v14.2.1 se leía al revés y el partido más antiguo pesaba el triple.
+_RECENCY = [3, 2, 1.5, 1.2, 1]
+# Textos de `fitness` que son decisión del entrenador, no una baja: cuentan como "no jugó".
+_NOT_PICKED = {"discarded"}
 
 
 # ── Helpers numéricos ────────────────────────────────────────────────────────
@@ -22,12 +27,12 @@ def estimate_p_start(cp, games):
     (injured/doubt/sanctioned) = baja. Las bajas no cuentan contra su titularidad:
     quien vuelve de lesión ya está penalizado por el estado.
     """
-    last = (cp.get("fitness") or [])[-5:]
+    last = (cp.get("fitness") or [])[:5]
     if not last:
         return 0.6 if games == 0 else 0.7
     played = available = 0.0
-    for f, w in zip(last, _RECENCY[-len(last):]):
-        if isinstance(f, str):
+    for f, w in zip(last, _RECENCY):
+        if isinstance(f, str) and f.lower() not in _NOT_PICKED:
             continue
         available += w
         played += w if _numeric(f) else 0
@@ -51,9 +56,9 @@ def _base_points(cp, games):
         last = cp.get("pointsLastSeason") or 0
         return (last / 38.0) if last else prior * 0.5
     season_avg = (cp.get("points") or 0) / games
-    fit = [f for f in (cp.get("fitness") or []) if _numeric(f)][-5:]
-    weights = _RECENCY[-len(fit):] if fit else []
-    recent = (sum(f * w for f, w in zip(fit, weights)) / sum(weights)) if fit else season_avg
+    # Cada partido conserva el peso de su antigüedad aunque haya huecos (None/lesión) entre medias.
+    fit = [(f, w) for f, w in zip((cp.get("fitness") or [])[:5], _RECENCY) if _numeric(f)]
+    recent = (sum(f * w for f, w in fit) / sum(w for _, w in fit)) if fit else season_avg
     w = biwenger.config.RECENT_WEIGHT
     k = biwenger.config.PRIOR_GAMES
     blended = (1 - w) * season_avg + w * recent
@@ -68,6 +73,18 @@ def player_value(cp):
     games = (cp.get("playedHome") or 0) + (cp.get("playedAway") or 0)
     p = estimate_p_start(cp, games)
     return round(max(_base_points(cp, games), 0.0) * p ** biwenger.config.P_START_POWER, 3)
+
+
+def price_trend(cp):
+    """Variación diaria del precio como fracción del precio (0.02 = +2 % al día).
+
+    Con el histórico de precios de 75 jugadores (2026-11-10): quien sube más de un 2 % en un
+    día vale de mediana un 12 % más a los 7 días (un 40 % si sube más del 4 %); quien baja
+    más de un 0,5 % vale un 7 % menos. Es la señal más fiable que da el catálogo."""
+    price = (cp or {}).get("price") or 0
+    if price <= 0:
+        return 0.0
+    return round(((cp or {}).get("priceIncrement") or 0) / price, 4)
 
 
 def _home_factor(cp, is_home, games):
@@ -260,12 +277,15 @@ def _assign_slots(players, nd, nm, nf, multipos):
     return best.get((nd, nm, nf))
 
 
-def build_smart_lineup(squad_ids, catalog, diff_map, games_map, multipos=False, all_fixtures=False):
+def build_smart_lineup(squad_ids, catalog, diff_map, games_map, multipos=False, all_fixtures=False,
+                       neutral=False):
     """
     Puntúa a TODO el squad y elige la mejor formación.
     Devuelve (ids, formación, detalle, pool). ids = [GK] + DEF + MID + FWD por hueco.
     multipos: usa altPositions si la liga lo permite (lineupMultiPos).
     all_fixtures: games_map cubre la jornada entera; quien no aparece no juega y vale 0.
+    neutral: puntúa con el valor de fondo (sin rival, campo ni estado de esta jornada). Sirve
+    para medir lo que aporta un jugador a medio plazo, no solo en el próximo partido.
     """
     pool = {}
     for pid in squad_ids:
@@ -275,6 +295,11 @@ def build_smart_lineup(squad_ids, catalog, diff_map, games_map, multipos=False, 
         tid = cp.get("teamID")
         has_match = (not all_fixtures) or tid in games_map
         s, why, ps = score_player(cp, diff_map.get(tid), None, home_flag(games_map, tid), has_match)
+        value = player_value(cp)
+        if neutral:
+            # Una baja actual no dura siempre, pero tampoco vale como un jugador sano.
+            out = (cp.get("status") or "ok").lower() in biwenger.config.BAD_STATUS
+            s, why = round(value * (0.5 if out else 1.0), 3), "valor de fondo"
         pool[pid] = {
             "id": pid, "name": cp.get("name", f"id={pid}"),
             "position": cp.get("position", 0),
@@ -282,7 +307,7 @@ def build_smart_lineup(squad_ids, catalog, diff_map, games_map, multipos=False, 
             "team_id": tid, "score": s, "why": why,
             "status": cp.get("status"), "p_start": ps,
             "price": cp.get("price", 0) or 0,
-            "value": player_value(cp), "has_match": has_match,
+            "value": value, "has_match": has_match, "trend": price_trend(cp),
         }
     gks = sorted((e for e in pool.values() if e["position"] == 1),
                  key=lambda x: x["score"], reverse=True)
@@ -356,6 +381,7 @@ def build_free_market(ctx, free_sales):
             "price": s.get("price") or cp.get("price") or 0,
             "status": (cp.get("status") or "ok").lower(),
             "score": sc, "why": why, "p_start": ps, "team_id": tid,
+            "value": player_value(cp), "trend": price_trend(cp),
         })
     return result
 

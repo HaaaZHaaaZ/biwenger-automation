@@ -16,25 +16,34 @@ from biwenger.config import (
     BID_LOW, BID_MID, BID_HIGH, MAX_BID_PCT, BID_PLUS_ONE,
     CAPTAIN_MAX_VALUE, CAPTAIN_KEY, STRIKER_KEY,
     ACCEPT_NORMAL, ACCEPT_HIGH, ACCEPT_INJURED, MAX_DROP_PCT,
-    ACCEPT_MACHINE_MIN, MAX_TEAM_SIZE, SELL_SCORE_MIN
+    ACCEPT_MACHINE_MIN, MAX_TEAM_SIZE, SELL_SCORE_MIN,
+    BUY_VALUE_WEIGHT, TREND_GAIN_BONUS, TREND_GAIN_CAP, SELL_TREND
 )
 
 
 # Escrituras reservadas a la alineación: es lo último que se envía y lo único que da puntos.
 LINEUP_RESERVE = 1
-HOLD_SECONDS = 24 * 3600   # "Debes esperar 1 día para poder vender o comprar a..."
 
 
 def _held_too_recently(ctx, pid):
-    """Recién comprado: la API rechaza la venta con 403 y se gastaría una escritura."""
-    owned_since = (getattr(ctx, "owner_info", {}).get(pid) or {}).get("date")
-    return bool(owned_since) and time.time() - owned_since < HOLD_SECONDS
+    """Recién comprado: la API rechaza la venta con 403 ("Debes esperar N días...") y se
+    gastaría una escritura. El bloqueo real viene en owner.lockedUntil (7 días en esta liga;
+    hasta la v14.2.1 se suponían 24 h y se intentaban ventas imposibles)."""
+    owner = getattr(ctx, "owner_info", {}).get(pid) or {}
+    locked_until = owner.get("lockedUntil")
+    if locked_until:
+        return time.time() < locked_until
+    # Sin lockedUntil (respuesta antigua o incompleta) se supone el bloqueo normal de la liga.
+    owned_since = owner.get("date")
+    return bool(owned_since) and time.time() - owned_since < cfg.HOLD_DAYS * 86400
 
 
 def _sales_slots(ctx):
     """Huecos de venta según el límite de la liga (marketMaxUserSales). None = sin límite."""
     limit = getattr(ctx, "max_user_sales", 0)
-    return None if not limit else max(limit - len(ctx.my_sale_ids), 0)
+    # 0 o negativo (-1 en muchas ligas) = sin límite. Antes -1 se leía como "0 huecos" y
+    # el bot no vendía nunca en esas ligas.
+    return None if not limit or limit < 0 else max(limit - len(ctx.my_sale_ids), 0)
 
 
 def _is_surplus(ctx, e):
@@ -207,7 +216,9 @@ def stage_received_offers(ctx):
         # Valor de fondo: una duda puntual no convierte en vendible a un buen jugador.
         value = entry.get("value", entry.get("score", 99))
         bench_on_sale = pid in ctx.my_sale_ids and pid not in ctx.opt_ids
-        surplus = bench_on_sale and pid in ctx.pool and _is_surplus(ctx, ctx.pool[pid])
+        # Prescindible: ni titular ahora ni a medio plazo (p. ej. en venta porque pierde valor).
+        surplus = bench_on_sale and pid in ctx.pool and (
+            _is_surplus(ctx, ctx.pool[pid]) or pid not in ctx.core_ids())
         accept, reason = False, ""
         if not valid_after:
             reason = "dejaría posiciones sin cubrir"
@@ -260,9 +271,10 @@ def stage_received_offers(ctx):
 def stage_sell_bench(ctx):
     if getattr(ctx, "abort", False):
         return
-    """Vende suplentes lesionados o de valor bajo solo si conviene."""
+    """Vende suplentes lesionados, de valor bajo o que pierden precio, solo si conviene."""
     print("\n  1. Ventas de suplentes:")
     starters = set(ctx.opt_ids)
+    core = ctx.core_ids()
     sold = simulated = 0
     slots = _sales_slots(ctx)
     # Los que ya están en venta también saldrán: cuentan para el mínimo de plantilla.
@@ -283,7 +295,12 @@ def stage_sell_bench(ctx):
         # 01/11 puso a la venta a Lemar (5,19 M€) por una duda (score 3,36 × 0,55).
         value = e.get("value", e["score"])
         bad, low = st in BAD_STATUS, value < SELL_SCORE_MIN
-        if not (bad or low):
+        # Dinero que se evapora: suplente que no entra en el once ni a medio plazo y cuyo
+        # precio cae. El precio tiene mucha inercia (quien baja >0,5 %/día pierde ~7 % en una
+        # semana), así que cuanto antes se convierta en saldo, mejor.
+        trend = e.get("trend", 0.0)
+        falling = trend <= -SELL_TREND and e["id"] not in core
+        if not (bad or low or falling):
             continue
         if _is_last_backup_gk(ctx, e):
             print(f"     ⏸ {e['name']} — portero de reserva, se conserva")
@@ -296,7 +313,11 @@ def stage_sell_bench(ctx):
             print(f"     ⏸ {e['name']} (valor={value:.3f}) — partido cerca y alineación "
                   f"sin cerrar ({len(ctx.opt_ids)}/11), se mantiene")
             continue
-        if low and not bad and lineup_ready and SELL_BENCH_WHEN_LINEUP_READY and value < 1.5:
+        if falling and not bad and not (low and ctx.match_soon and not lineup_ready):
+            print(f"     📉 {e['name']} (valor={value:.3f}) — suplente prescindible que baja "
+                  f"{trend*100:+.1f} %/día, se vende")
+            has_repl = True
+        elif low and not bad and lineup_ready and SELL_BENCH_WHEN_LINEUP_READY and value < 1.5:
             print(f"     🔓 {e['name']} (valor={value:.3f}) — alineación cerrada, se vende")
             has_repl = True
         else:
@@ -307,7 +328,8 @@ def stage_sell_bench(ctx):
             print(f"     ⏸ {e['name']} ({st}, valor={value:.3f}) — sin mejor reemplazo en el mercado")
             continue
         price = ctx.catalog.get(str(e["id"]), {}).get("price", 0)
-        reason = f"status={st}" if bad else f"valor_bajo={value:.3f}"
+        reason = (f"status={st}" if bad else f"valor_bajo={value:.3f}" if low
+                  else f"precio_baja={trend*100:+.1f}%/día")
         # Sin precio fiable, sell_player rechaza la venta (no_market_price).
         ok, msg, used = sell_player(ctx, e["id"], price)
         if ok:
@@ -379,24 +401,31 @@ def stage_buy(ctx):
         return
 
     cands = [r for r in ctx.free_market if r["status"] == "ok" and r["id"] not in ctx.pending_ids
-             and r["id"] not in ctx.squad_ids and r["p_start"] >= MIN_P_START_BUY]
+             and r["id"] not in ctx.squad_ids and r["p_start"] >= MIN_P_START_BUY
+             and r["position"] in POS_NAMES]
     cands.sort(key=lambda r: r["score"], reverse=True)
     print(f"     Mercado libre evaluado: {len(ctx.free_market)} · candidatos: {len(cands)}")
     for r in cands[:5]:
-        print(f"       {r['name']:22} {POS_NAMES.get(r['position'], '?'):3} score={r['score']:6.3f} €{r['price']:,}")
+        print(f"       {r['name']:22} {POS_NAMES.get(r['position'], '?'):3} score={r['score']:6.3f} "
+              f"valor={r.get('value', 0):5.2f} €{r['price']:,} ({r.get('trend', 0)*100:+.1f} %/día)")
 
-    # Mejora real del once con la formación y la multiposición recalculadas: comparar
-    # solo con el peor titular de su línea ignoraba los cambios de formación.
-    current = ctx.opt_detail["total"] if ctx.opt_detail else 0.0
+    # Mejora real del once con la formación y la multiposición recalculadas. Un fichaje se
+    # queda varias jornadas (7 días de bloqueo como mínimo): su mejora mezcla la próxima
+    # jornada con el valor de fondo, para no comprar por un rival fácil ni descartar a un
+    # buen jugador por un rival difícil. La tendencia de precio desempata.
+    cur_next, cur_val = ctx.lineup_totals(ctx.squad_ids)
     upgrades = []
     for r in cands:
         if r["price"] > ctx.balance:
             continue
-        _, _, detail, _ = ctx.simulate(list(ctx.squad_ids) + [r["id"]])
-        gain = round((detail["total"] if detail else 0.0) - current, 3)
-        if gain >= MIN_BUY_GAIN:
-            upgrades.append({**r, "gain": gain})
-    upgrades.sort(key=lambda r: r["gain"], reverse=True)
+        nxt, val = ctx.lineup_totals(list(ctx.squad_ids) + [r["id"]])
+        gain_next, gain_val = nxt - cur_next, val - cur_val
+        gain = round((1 - BUY_VALUE_WEIGHT) * gain_next + BUY_VALUE_WEIGHT * gain_val, 3)
+        bonus = max(-TREND_GAIN_CAP, min(TREND_GAIN_CAP, r.get("trend", 0.0) * TREND_GAIN_BONUS))
+        if gain > 0.1 and gain + bonus >= MIN_BUY_GAIN:
+            upgrades.append({**r, "gain": gain, "gain_next": round(gain_next, 3),
+                             "gain_val": round(gain_val, 3), "rank": round(gain + bonus, 3)})
+    upgrades.sort(key=lambda r: r["rank"], reverse=True)
 
     # El cupo de la liga cuenta jugadores + ofertas abiertas. Al máximo, la API responde
     # 403 "Maximum team size reached".
@@ -418,17 +447,21 @@ def stage_buy(ctx):
             _free_slot_for_upgrade(ctx, upgrades[0])
         return
 
-    if not upgrades:
-        print("     ✅ Ningún jugador del mercado mejora el once lo suficiente")
-        log_action("buy_check", {"result": "no_upgrade_available", "evaluados": len(cands)}, "info")
-        return
-
     available = ctx.balance - ctx.committed - ctx.cushion()
     maximum_bid = getattr(ctx, "maximum_bid", 0)
     print(f"     💰 Saldo €{ctx.balance:,} · comprometido €{ctx.committed:,} · "
           f"colchón €{ctx.cushion():,.0f} · disponible €{available:,.0f}")
 
-    bought, bought_pos = 0, set()
+    def _cap(bid, price):
+        if not getattr(ctx, "bids_over_mv", True):
+            bid = price      # la liga no admite pujas sobre el valor de mercado
+        return min(bid, maximum_bid) if maximum_bid else bid
+
+    if not upgrades:
+        print("     ✅ Ningún jugador del mercado mejora el once lo suficiente")
+        log_action("buy_check", {"result": "no_upgrade_available", "evaluados": len(cands)}, "info")
+
+    bought, bought_pos, simulated = 0, set(), set()
     for p in upgrades:
         if bought >= cfg.MAX_BUYS or not ctx.can_write(LINEUP_RESERVE):
             break
@@ -438,10 +471,10 @@ def stage_buy(ctx):
         if p["position"] in bought_pos:
             continue
         pid, price = p["id"], p["price"]
-        trend = (ctx.catalog.get(str(pid)) or {}).get("priceIncrement") or 0
+        trend = p.get("trend", 0.0)
         if p["score"] > 5.0 and price > 3_000_000:
             competition = "alta"
-        elif p["score"] > 3.5 or (trend > 0 and p["score"] > 3.0):
+        elif p["score"] > 3.5 or p["gain"] >= 1.0 or (trend > 0 and p["score"] > 3.0):
             competition = "media"
         else:
             competition = "baja"
@@ -450,15 +483,18 @@ def stage_buy(ctx):
         bid = min(int(price * mult), max_bid)
         if BID_PLUS_ONE:
             bid = min(bid + 1, max_bid + 1)
-        if not getattr(ctx, "bids_over_mv", True):
-            bid = price      # la liga no admite pujas sobre el valor de mercado
-        if maximum_bid:
-            bid = min(bid, maximum_bid)
+        bid = _cap(bid, price)
         print(f"     → {p['name']} ({POS_NAMES.get(p['position'], '?')}) mercado €{price:,} · "
-              f"score {p['score']} · mejora el once +{p['gain']:.2f} · "
+              f"score {p['score']} · mejora el once +{p['gain']:.2f} "
+              f"(próx. {p['gain_next']:+.2f}, fondo {p['gain_val']:+.2f}, precio {trend*100:+.1f} %/día) · "
               f"competencia {competition} · puja €{bid:,}")
         if bid > available:
-            print(f"       ⚠️ Excede el saldo disponible — se omite")
+            print(f"       ⚠️ Excede el saldo disponible (€{available:,.0f}) — se omite")
+            ctx.act("buy_skipped_funds", player_id=pid, player_name=p["name"], amount=bid,
+                    available=int(available), gain=p["gain"])
+            log_action("buy_skipped_funds", {"player_id": pid, "player_name": p["name"], "bid": bid,
+                                             "available": int(available), "gain": p["gain"],
+                                             "cushion": int(ctx.cushion())}, "warning")
             continue
         ok, offer_id, status = create_purchase_offer(ctx, pid, bid)
         if ok:
@@ -466,22 +502,88 @@ def stage_buy(ctx):
             bought += 1
             bought_pos.add(p["position"])
             available -= bid
-            ctx.committed += bid
-            ctx.pending_ids.add(pid)
-            ctx.offers.append({"id": offer_id, "type": "purchase", "status": "waiting",
-                                "amount": bid, "from": {"id": ctx.user_id},
-                                "requestedPlayers": [{"id": pid}]})
+            _register_bid(ctx, pid, bid, offer_id)
             ctx.act("buy_offer_created", player_id=pid, player_name=p["name"], amount=bid, offer_id=offer_id)
             log_action("buy_offer_created", {"player_id": pid, "player_name": p["name"], "amount": bid,
                                              "offer_id": offer_id, "score": p["score"],
-                                             "gain": p["gain"], "competition": competition},
+                                             "gain": p["gain"], "gain_next": p["gain_next"],
+                                             "gain_val": p["gain_val"], "trend": trend,
+                                             "competition": competition},
                        "success")
         elif status == "dry_run":
             print("       🧪 Simulado: no se envía la puja")
+            bought += 1                 # la simulación reserva hueco y saldo como una puja real
+            bought_pos.add(p["position"])
+            available -= bid
+            simulated.add(pid)
         else:
             print(f"       ❌ {status}")
             ctx.act("buy_failed", player_id=pid, player_name=p["name"], reason=status)
             log_action("buy_offer_failed", {"player_id": pid, "player_name": p["name"], "reason": status}, "error")
+
+    _invest(ctx, occupied + bought, team_max, available, _cap, simulated)
+
+
+def _register_bid(ctx, pid, bid, offer_id):
+    ctx.committed += bid
+    ctx.pending_ids.add(pid)
+    ctx.offers.append({"id": offer_id, "type": "purchase", "status": "waiting",
+                       "amount": bid, "from": {"id": ctx.user_id},
+                       "requestedPlayers": [{"id": pid}]})
+
+
+def _invest(ctx, occupied, team_max, available, cap, skip=()):
+    """Dinero parado → jugadores cuyo precio sube con fuerza.
+
+    El saldo no puntúa ni renta. El precio de Biwenger tiene mucha inercia: quien sube ≥2 %
+    en un día vale de mediana un 12 % más a la semana (40 % si sube ≥4 %). Se compran solo
+    con hueco de sobra en la plantilla y con una parte del saldo disponible, y se venden
+    solos (stage_sell_bench) cuando el precio se da la vuelta y pasa el bloqueo de 7 días.
+    Los rivales con más valor de equipo son los que lideran la liga."""
+    if not cfg.INVEST or ctx.balance <= 0:
+        return
+    free = team_max - occupied
+    if free <= cfg.INVEST_FREE_SLOTS:
+        return
+    cands = [r for r in ctx.free_market
+             if r["status"] == "ok" and r["position"] in POS_NAMES
+             and r["id"] not in ctx.pending_ids and r["id"] not in ctx.squad_ids
+             and r["id"] not in skip
+             and r.get("trend", 0.0) >= cfg.INVEST_MIN_TREND and r["price"] >= cfg.INVEST_MIN_PRICE]
+    cands.sort(key=lambda r: r["trend"], reverse=True)
+    done = 0
+    for r in cands:
+        if done >= cfg.MAX_INVEST_BUYS or free - done <= cfg.INVEST_FREE_SLOTS \
+                or not ctx.can_write(LINEUP_RESERVE):
+            break
+        price = r["price"]
+        mult = BID_MID if r["trend"] >= 2 * cfg.INVEST_MIN_TREND else BID_LOW
+        bid = min(int(price * mult), int(price * MAX_BID_PCT)) + (1 if BID_PLUS_ONE else 0)
+        bid = cap(bid, price)
+        if bid > available * cfg.INVEST_MAX_PCT:
+            continue
+        print(f"     📈 Inversión: {r['name']} ({POS_NAMES.get(r['position'], '?')}) mercado €{price:,} · "
+              f"precio {r['trend']*100:+.1f} %/día · puja €{bid:,}")
+        ok, offer_id, status = create_purchase_offer(ctx, r["id"], bid)
+        if ok:
+            print(f"       ✅ Oferta creada ID={offer_id} ({status})")
+            done += 1
+            available -= bid
+            _register_bid(ctx, r["id"], bid, offer_id)
+            ctx.act("invest_offer_created", player_id=r["id"], player_name=r["name"], amount=bid,
+                    offer_id=offer_id, trend=r["trend"])
+            log_action("invest_offer_created", {"player_id": r["id"], "player_name": r["name"],
+                                                "amount": bid, "offer_id": offer_id,
+                                                "trend": r["trend"]}, "success")
+        elif status == "dry_run":
+            print("       🧪 Simulado: no se envía la puja")
+            done += 1
+            available -= bid
+        else:
+            print(f"       ❌ {status}")
+            ctx.act("buy_failed", player_id=r["id"], player_name=r["name"], reason=status)
+            log_action("buy_offer_failed", {"player_id": r["id"], "player_name": r["name"],
+                                            "reason": status, "kind": "invest"}, "error")
 
 
 def stage_lineup(ctx):

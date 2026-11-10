@@ -2,6 +2,33 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones [SemVer](https://semver.org/lang/es/).
 
+## [15.0.0] - 2026-11-10
+
+Revisión de la estrategia con datos reales de la liga (9.º de 10; los líderes doblan el valor de equipo).
+
+### Arreglado
+- **`fitness` se leía al revés.** La API lo da con el partido más reciente primero (comprobado: `fitness[0]` de cada once suma los puntos reales de la jornada de los 10 equipos de la liga). La forma reciente y la probabilidad de jugar daban el triple de peso al partido más antiguo. Error de la probabilidad de jugar (Brier) 0,130 → 0,115 sobre 455 jugadores.
+- **Bloqueo tras comprar: 7 días, no 24 h.** Se usa `owner.lockedUntil` de la API; antes se intentaban ventas que la API rechazaba con 403 ("Debes esperar N días").
+- Estado `discarded` (descartado por el entrenador): puntúa 0 y cuenta como "no jugó".
+- Los entrenadores del catálogo (posición 5) ya no entran como candidatos de compra.
+- `marketMaxUserSales = -1` (sin límite) se leía como "0 huecos de venta": en esas ligas el bot no vendía nunca.
+- **Configuración pisada en silencio.** El cron heredaba `BIWENGER_CUSHION_PCT=0.08` del `.env` global del agente (el del proyecto decía 0.05): colchón de 3,57 M€ con 5,59 M€ de saldo, y el 2026-11-10 se dejó pasar un fichaje de +1,39 pts/jornada sin dejar rastro. Ahora cada ejecución imprime la estrategia efectiva y avisa (consola e informe) de cada variable del entorno que pisa a `biwenger/.env`.
+- Un fichaje que no se puja por falta de saldo disponible queda en el log (`buy_skipped_funds`) y en el informe; antes el informe decía "sin cupo o sin mejoras".
+
+### Añadido
+- **Tendencia de precio** (`priceIncrement / price`). Medido con el histórico de 75 jugadores: quien sube >2 %/día vale de mediana +12 % a los 7 días (+40 % si sube >4 %); quien baja >0,5 %/día, −7 %.
+  - Venta de suplentes prescindibles (no titulares ni ahora ni a medio plazo) cuyo precio baja ≥0,5 %/día.
+  - Desempate de fichajes: +0,10 pts por cada +1 %/día (tope ±0,30).
+  - **Inversión**: con hueco de sobra (se guarda 1 para el once) y saldo disponible, una puja por ejecución por el jugador libre que más sube (≥2 %/día, máx. 50 % del disponible). Se vende solo cuando el precio se da la vuelta. `BIWENGER_INVEST=false` lo desactiva.
+- **Fichajes a medio plazo**: la mejora del once mezcla la próxima jornada (40 %) y el valor de fondo (60 %); un fichaje se conserva varias jornadas.
+- Aviso en el informe cuando quedan ≤12,5 h para el cierre de la jornada.
+- Tests de la estrategia nueva (`tests/test_v15_strategy.py`).
+- `docs/operacion-cron.md`: guía de operación para el agente que lanza el cron.
+
+### Cambiado
+- Colchón de saldo por defecto 1 % del valor de equipo (mínimo 500.000 €); antes 5 %. La liga no tiene salarios.
+- Plantilla mínima por ventas 13 (antes 12).
+
 ## [14.2.1] - 2026-11-02
 
 ### Arreglado
