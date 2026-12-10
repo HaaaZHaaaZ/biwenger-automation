@@ -171,6 +171,14 @@ def run(probe_only=False, live=False):
 
         ctx.catalog, cat_teams = get_catalog(ctx)
         print(f"  Catálogo: {len(ctx.catalog)} jugadores · {len(cat_teams)} equipos")
+        from biwenger import ai_overrides
+        ai_players, ai_warn = ai_overrides.load()
+        ctx.ai_notes = ai_overrides.apply(ctx.catalog, ai_players)
+        if ai_warn:
+            print(f"  ⚠️ {ai_warn}")
+        for line in ctx.ai_notes:
+            print(f"  🤖 IA: {line}")
+        log_action("ai_overrides", {"n": len(ctx.ai_notes), "warn": ai_warn, "notes": ctx.ai_notes}, "info")
         if not ctx.catalog:
             print("❌ Sin catálogo: no se actúa")
             log_action("no_catalog", {}, "error")
@@ -228,6 +236,9 @@ def run(probe_only=False, live=False):
                       f"vs {gm.get('rival', '?')} ({gm.get('cond', '?')}) · {e['why']}")
             print(f"\n  Mejor alineación: {ctx.opt_type} (total={ctx.opt_detail['total']})")
             log_action("lineup_eval", {"formation": ctx.opt_type, "total": ctx.opt_detail["total"]}, "info")
+
+        from biwenger.cli import _dump_players
+        _dump_players(ctx, cat_teams)
 
         # Acciones
         print("\n--- Acciones ---")
