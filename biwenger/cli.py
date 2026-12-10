@@ -191,6 +191,11 @@ def save_outputs(ctx, now):
     else:
         report.append("- Alineación: simulada, sin escrituras" if ctx.dry_run else "- Alineación: sin evaluación")
     report.append("")
+    notes = getattr(ctx, "ai_notes", None)
+    if notes:
+        report.append("🤖 Revisión IA aplicada:")
+        report.extend(f"- {n}" for n in notes)
+        report.append("")
     writes = ctx.write_count
     reqs = model.REQ['count']
     failed = [a for a in ctx.actions if a["type"].endswith("_failed") or a["type"] == "lineup_blocked"]
@@ -287,6 +292,14 @@ def run(probe_only=False, live=False):
 
         ctx.catalog, cat_teams = get_catalog(ctx)
         print(f"  Catálogo: {len(ctx.catalog)} jugadores · {len(cat_teams)} equipos")
+        from biwenger import ai_overrides
+        ai_players, ai_warn = ai_overrides.load()
+        ctx.ai_notes = ai_overrides.apply(ctx.catalog, ai_players)
+        if ai_warn:
+            print(f"  ⚠️ {ai_warn}")
+        for line in ctx.ai_notes:
+            print(f"  🤖 IA: {line}")
+        log_action("ai_overrides", {"n": len(ctx.ai_notes), "warn": ai_warn, "notes": ctx.ai_notes}, "info")
         if not ctx.catalog:
             print("❌ Sin catálogo: no se actúa")
             log_action("no_catalog", {}, "error")
@@ -344,6 +357,8 @@ def run(probe_only=False, live=False):
                       f"vs {gm.get('rival', '?')} ({gm.get('cond', '?')}) · {e['why']}")
             print(f"\n  Mejor alineación: {ctx.opt_type} (total={ctx.opt_detail['total']})")
             log_action("lineup_eval", {"formation": ctx.opt_type, "total": ctx.opt_detail["total"]}, "info")
+
+        _dump_players(ctx, cat_teams)
 
         # Acciones
         print("\n--- Acciones ---")
@@ -406,3 +421,23 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def _dump_players(ctx, teams):
+    """Para la revisión IA: plantilla y mercado con rival, estado y puntos esperados (BIWENGER_DUMP_PLAYERS)."""
+    path = os.environ.get("BIWENGER_DUMP_PLAYERS")
+    if not path:
+        return
+    import json
+    tname = lambda tid: ((teams.get(str(tid)) or teams.get(tid) or {}).get("name") if isinstance(teams, dict) else None) or tid
+
+    def row(e, where):
+        gm = ctx.games_map.get(e["team_id"], {})
+        return {"id": e["id"], "name": e["name"], "where": where, "team": tname(e["team_id"]),
+                "position": cfg.POS_NAMES.get(e["position"], "?"), "status": e["status"],
+                "score": e["score"], "price": e.get("price"), "rival": gm.get("rival"), "cond": gm.get("cond"),
+                "starter": e["id"] in (ctx.opt_ids or [])}
+    rows = [row(e, "plantilla") for e in ctx.pool.values()]
+    rows += [row(e, "mercado") for e in sorted(ctx.free_market, key=lambda x: x["score"], reverse=True)[:15]]
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"round": getattr(ctx, "round_name", None), "players": rows}, f, ensure_ascii=False, indent=1)

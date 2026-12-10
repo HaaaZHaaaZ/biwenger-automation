@@ -140,6 +140,10 @@ def score_player(cp, diff_rating, p_start=None, is_home=None, has_match=True):
         loc = f" local={'casa' if is_home else 'fuera'}"
     why = (f"{status} base={base:.2f} rival_facilidad={easy:.2f} "
            f"p_start={p_start:.2f}{loc}")
+    ai = cp.get("_ai_factor")
+    if ai is not None and ai != 1.0:
+        score *= ai
+        why += f" IA×{ai:.2f}"
     return round(score, 3), why, p_start
 
 
@@ -370,7 +374,7 @@ def build_free_market(ctx, free_sales):
     for s in free_sales:
         pid = (s.get("player") or {}).get("id")
         cp = ctx.catalog.get(str(pid)) if pid else None
-        if not cp:
+        if not cp or cp.get("_ai_no_buy"):
             continue
         tid = cp.get("teamID")
         has_match = (not getattr(ctx, "fixtures_complete", False)) or tid in ctx.games_map

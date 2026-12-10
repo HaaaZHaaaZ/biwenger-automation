@@ -2,6 +2,15 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones [SemVer](https://semver.org/lang/es/).
 
+## [15.1.0] - 2026-12-10
+
+### Añadido
+- **Revisión IA antes de cada ejecución** (`biwenger/ai_overrides.py`). Claude busca noticias de las últimas 48 h (lesiones, sanciones, rotaciones, alineaciones probables) sobre la plantilla y los mejores del mercado y deja un `ai_overrides.json`: `factor` (0–1,3) sobre los puntos de la próxima jornada y `no_buy`. No toca el valor de fondo, así que nunca provoca ventas por sí solo; caduca a las 14 h y un archivo roto se ignora. El informe lista los ajustes aplicados.
+- `BIWENGER_DUMP_PLAYERS`: vuelca plantilla y mercado (rival, estado, puntos esperados) para la revisión.
+
+### Cambiado
+- La ejecución programada pasa de Hermes a Claude (contenedor `biwenger-cron`, 09:00 y 19:00 hora de Madrid).
+
 ## [15.0.1] - 2026-12-10
 
 Revisión de las ejecuciones del 10-nov al 9-dic (58 pasadas, sin errores de API).
