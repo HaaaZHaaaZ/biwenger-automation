@@ -9,6 +9,6 @@ if [ $rc -ne 0 ]; then
   echo "$out" | tail -25
   exit $rc
 fi
-# Solo el informe final (de "Ejecución Biwenger Auto-Trader" a "Resumen:"); si no aparece, todo.
+# Solo el informe final (de "Ejecución Biwenger Auto-Trader" a "Resumen:"), excluyendo "To stop or manage this job".
 rep=$(echo "$out" | awk '/^Ejecución Biwenger Auto-Trader/{f=1} f{print} f&&/^Resumen:/{exit}')
-[ -n "$rep" ] && echo "$rep" || echo "$out" | grep -v "To stop or manage this job"
+[ -n "$rep" ] && echo "$rep" | grep -v "To stop or manage this job" || echo "$out" | grep -v "To stop or manage this job"
