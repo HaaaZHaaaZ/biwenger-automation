@@ -42,6 +42,12 @@
 
 Detalle y cifras en `CHANGELOG.md` y `docs/scoring.md`.
 
+## 🆕 Novedades v15.0.1 (2026-12-10)
+
+- **Corregido el script de cron sin IA**: el bot ahora usa `scripts/cron_biwenger.sh` con modo `--no-agent` para evitar depender del modelo IA, proteger credenciales y recibir informes directos de Telegram.
+- **Mejora de alineación corregida**: se usaba el ajuste de multiposición correctamente para calcular la puntuación del once actual y evitar cambios por ruido (antes la mejora salía 0,5-1 pt inflada, ahora sale exacta).
+- **Ofertas rechazadas corregidas**: un suplente sano en venta ahora se vende con oferta ≥ 90 %, evitando que el bot rechace pujas propias que superan su precio de venta.
+
 ## 🆕 Novedades v14.2.1 (2026-11-02)
 
 - **Limpieza del ML**: eliminados `biwenger/models.py`, `biwenger/features.py`, `scripts/train_models.py`, `scripts/backfill_features.py` y sus tests; fuera `pandas`, `numpy`, `scikit-learn` y `joblib` de `requirements.txt`. El scorer no los usaba desde v14.2.0.
