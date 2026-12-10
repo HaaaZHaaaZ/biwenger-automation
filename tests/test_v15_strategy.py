@@ -175,3 +175,30 @@ def test_env_del_proceso_distinto_al_dotenv_se_detecta(tmp_path, monkeypatch):
     import os
     assert os.environ["BIWENGER_X_NEW"] == "1"
     monkeypatch.delenv("BIWENGER_X_NEW")
+
+
+def test_oferta_por_suplente_listado_para_liberar_cupo_se_acepta(monkeypatch):
+    """Aunque sea del núcleo a medio plazo: si está en venta y no es titular, se vende."""
+    answers = []
+    monkeypatch.setattr(stages, "answer_offer", lambda ctx, oid, st: answers.append((oid, st)) or (True, "ok"))
+    c = _ctx(_squad())
+    pid = next(i for i in c.core_ids() if i not in c.opt_ids and c.pool[i]["position"] != 1) \
+        if any(i not in c.opt_ids for i in c.core_ids()) else \
+        next(i for i in c.squad_ids if i not in c.opt_ids and c.pool[i]["position"] != 1)
+    monkeypatch.setattr(stages, "_is_surplus", lambda ctx, e: False)
+    monkeypatch.setattr(type(c), "core_ids", lambda self: set(self.squad_ids))   # del núcleo
+    c.my_sale_ids = {pid}
+    price = c.catalog[str(pid)]["price"]
+    c.offers = [{"id": 7, "status": "waiting", "amount": int(price * 0.94), "type": "purchase",
+                 "to": {"id": 2}, "from": {"id": 99}, "requestedPlayers": [pid]}]
+    stages.stage_received_offers(c)
+    assert answers == [(7, "accepted")]
+
+
+def test_alineacion_actual_puntua_por_hueco(monkeypatch):
+    """Misma alineación que la óptima con multiposición: la mejora debe ser 0, no +0,5/+1."""
+    c = _ctx(_squad())
+    c.lineup_ids = list(c.opt_ids)
+    c.lineup_info = {"type": c.opt_type}
+    det = c.opt_detail
+    assert stages._current_lineup_total(c, c.opt_type) == pytest.approx(det["total"], abs=1e-3)

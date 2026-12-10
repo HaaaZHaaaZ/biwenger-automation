@@ -2,6 +2,14 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones [SemVer](https://semver.org/lang/es/).
 
+## [15.0.1] - 2026-12-10
+
+Revisión de las ejecuciones del 10-nov al 9-dic (58 pasadas, sin errores de API).
+
+### Arreglado
+- **Mejora de alineación inflada.** La alineación actual se puntuaba sin el ajuste de multiposición (defensa de medio +0,5) y la óptima con él: la mejora salía 0,5–1 pt (≈1–2 %) más alta. Con un umbral del 0,5 %, el bot cambiaba la alineación por ruido y el informe decía "ya era óptima (+2,1 %)". Ahora ambas se puntúan por hueco.
+- **Ofertas rechazadas por un suplente que el propio bot puso en venta.** El bot listó a Belocian para liberar cupo (2-dic) y luego rechazó ofertas del 94–103 % porque no era "prescindible" (una de ellas por encima de su precio de venta). Un suplente sano ya en venta se vende con oferta ≥ 90 %; se sigue protegiendo al buen jugador fuera del once por una duda.
+
 ## [15.0.0] - 2026-11-10
 
 Revisión de la estrategia con datos reales de la liga (9.º de 10; los líderes doblan el valor de equipo).

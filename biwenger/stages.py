@@ -8,7 +8,7 @@ from biwenger.writes import sell_player, answer_offer, create_purchase_offer, se
 from biwenger.scoring import (
     choose_captain_and_striker,
     offer_player_ids, lineup_is_complete,
-    build_free_market
+    build_free_market, _slot_score
 )
 from biwenger.config import (
     BAD_STATUS, POS_NAMES, MIN_P_START_BUY, MATCH_SOON_HOURS,
@@ -73,6 +73,23 @@ def _lineup_lines(ids, formation):
     if len(ids) != 1 + nd + nm + nf:
         return None
     return [set(ids[:1]), set(ids[1:1 + nd]), set(ids[1 + nd:1 + nd + nm]), set(ids[1 + nd + nm:])]
+
+
+def _current_lineup_total(ctx, formation):
+    """Total de la alineación actual puntuando a cada uno en el hueco que ocupa.
+
+    El óptimo usa la puntuación por hueco (un defensa de medio suma ALT_POS_DELTA); sumar
+    aquí la puntuación bruta inflaba la mejora en 0,5–1 pt y daba cambios por ruido.
+    """
+    lines = _lineup_lines(ctx.lineup_ids, formation)
+    total = 0.0
+    for i in ctx.lineup_ids:
+        e = ctx.pool.get(i)
+        if not e:
+            continue
+        slot = next((n + 1 for n, line in enumerate(lines) if i in line), None) if lines else None
+        total += _slot_score(e, slot) if slot in (2, 3, 4) else e["score"]
+    return round(total, 3)
 
 
 def _log_current_state(ctx, stage_name: str):
@@ -217,8 +234,11 @@ def stage_received_offers(ctx):
         value = entry.get("value", entry.get("score", 99))
         bench_on_sale = pid in ctx.my_sale_ids and pid not in ctx.opt_ids
         # Prescindible: ni titular ahora ni a medio plazo (p. ej. en venta porque pierde valor).
+        # Un suplente sano ya en venta también: el bot lo listó para liberar cupo y antes se
+        # rechazaban sus ofertas (Belocian, dic. 2026: 94–103 % rechazadas). Solo se protege
+        # al buen jugador que está fuera del once por una duda puntual.
         surplus = bench_on_sale and pid in ctx.pool and (
-            _is_surplus(ctx, ctx.pool[pid]) or pid not in ctx.core_ids())
+            st == "ok" or _is_surplus(ctx, ctx.pool[pid]) or pid not in ctx.core_ids())
         accept, reason = False, ""
         if not valid_after:
             reason = "dejaría posiciones sin cubrir"
@@ -608,13 +628,13 @@ def stage_lineup(ctx):
         nm = lambda i: (ctx.pool.get(i) or {}).get("name", i)
         print(f"     Capitán: {nm(ctx.captain_id)} · Ariete: {nm(ctx.striker_id)}")
 
-    current_total = round(sum(e["score"] for e in ctx.pool.values() if e["id"] in ctx.lineup_ids), 3)
+    current_type = (ctx.lineup_info or {}).get("type")
+    current_total = _current_lineup_total(ctx, current_type)
     best_total = ctx.opt_detail["total"]
     gain = best_total - current_total
     gain_pct = (gain / current_total * 100) if current_total > 0 else 100.0
     unavailable = [i for i in ctx.lineup_ids
                    if i not in ctx.pool or (ctx.pool[i]["status"] or "ok").lower() in BAD_STATUS]
-    current_type = (ctx.lineup_info or {}).get("type")
     same = (ctx.opt_type == current_type and
             _lineup_lines(ctx.opt_ids, ctx.opt_type) == _lineup_lines(ctx.lineup_ids, current_type))
     extras = bool((use_captain and ctx.captain_id) or (use_striker and ctx.striker_id))
