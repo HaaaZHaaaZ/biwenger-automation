@@ -2,6 +2,11 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones [SemVer](https://semver.org/lang/es/).
 
+## [15.1.1] - 2026-12-23
+
+### Arreglado
+- **Multiposición de pago.** Alinear a alguien fuera de su posición cuesta 2 créditos Biwenger. Con 0 créditos, Biwenger rechazó 10 alineaciones (16–21 dic); el bot guardaba la alternativa, pero seguía valorando once, ventas y fichajes con una ventaja que no podía usar y reenviaba la misma alineación. Ahora la multiposición está desactivada salvo `BIWENGER_SPEND_CREDITS=true`.
+
 ## [15.1.0] - 2026-12-10
 
 ### Añadido

@@ -1,5 +1,6 @@
 """Biwenger model — Ctx class, exceptions, and module-level globals access."""
 import sys
+from biwenger import config as cfg
 from biwenger.config import (DRY_RUN, MAX_WRITES, CUSHION_PCT, CUSHION_MIN, CAPTAIN_KEY,
                              STRIKER_KEY, MAX_TEAM_SIZE)
 
@@ -101,7 +102,7 @@ class Ctx:
         self.league_settings = s
         if (league or {}).get("scoreID"):
             self.score_id = league["scoreID"]
-        self.multipos = bool(s.get("lineupMultiPos", False))
+        self.multipos = bool(s.get("lineupMultiPos", False)) and cfg.SPEND_CREDITS
         self.captain_enabled = bool(CAPTAIN_KEY) and bool(s.get("lineupCaptain", True))
         self.striker_enabled = bool(STRIKER_KEY) and bool(s.get("lineupStriker", True))
         self.team_max = s.get("teamMaxSize") or MAX_TEAM_SIZE

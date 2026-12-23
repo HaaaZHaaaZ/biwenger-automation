@@ -47,7 +47,8 @@ def test_ajustes_de_liga_desactivan_capitan_y_ariete(monkeypatch):
         "lineupCaptain": False, "lineupStriker": False, "lineupMultiPos": True,
         "teamMaxSize": 18, "marketMaxUserSales": 5, "bidsOverMV": False}})
     assert (c.captain_enabled, c.striker_enabled) == (False, False)
-    assert c.multipos and c.team_max == 18 and c.max_user_sales == 5 and c.bids_over_mv is False
+    assert c.multipos is False, "cuesta créditos: desactivada por defecto"
+    assert c.team_max == 18 and c.max_user_sales == 5 and c.bids_over_mv is False
 
 
 def test_sin_capitan_no_se_reenvia_una_alineacion_identica(monkeypatch):
@@ -251,3 +252,12 @@ def test_oferta_por_buen_suplente_en_duda_no_se_acepta_al_90(monkeypatch):
                  "to": {"id": 2}, "from": None, "requestedPlayers": [11]}]
     stages.stage_received_offers(c)
     assert answers == [(8, "rejected")]
+
+
+def test_multiposicion_solo_si_se_permite_gastar_creditos(monkeypatch):
+    c = Ctx()
+    monkeypatch.setattr("biwenger.config.SPEND_CREDITS", True)
+    c.apply_league_settings({"settings": {"lineupMultiPos": True}})
+    assert c.multipos is True
+    c.apply_league_settings({"settings": {"lineupMultiPos": False}})
+    assert c.multipos is False

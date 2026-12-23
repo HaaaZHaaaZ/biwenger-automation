@@ -1,11 +1,11 @@
-# ⚽ Biwenger Auto-Trader v15.1.0
+# ⚽ Biwenger Auto-Trader v15.1.1
 
 > Automatización inteligente del juego Biwenger vía API REST — login, mercado, alineación, ofertas y más.
 
 ![Python](https://img.shields.io/badge/python-3.9+-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 ![Status](https://img.shields.io/badge/status-production-brightgreen.svg)
-![Version](https://img.shields.io/badge/version-15.1.0-blue.svg)
+![Version](https://img.shields.io/badge/version-15.1.1-blue.svg)
 
 ---
 

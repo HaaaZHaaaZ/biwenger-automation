@@ -204,6 +204,9 @@ FIXTURE_SENSITIVITY = {1: 0.30, 2: 0.25, 3: 0.10, 4: 0.15}
 # posición alineada) en la jornada 11, muestra pequeña: revisar con más jornadas.
 ALT_POS_DELTA = {(2, 3): 0.50, (3, 2): -1.00, (3, 4): -0.25, (4, 2): -0.50, (4, 3): -0.35}
 ALT_POS_DELTA_DEFAULT = -0.50
+# Guardar un once con alguien fuera de su posición cuesta 2 créditos Biwenger (403 "Not enough
+# credits" sin ellos). Los créditos son de Brayan: el bot no los gasta salvo que se active aquí.
+SPEND_CREDITS = env_bool("BIWENGER_SPEND_CREDITS", False)
 
 SQUAD_FIELDS = (
     "players(id,owner(*)),"

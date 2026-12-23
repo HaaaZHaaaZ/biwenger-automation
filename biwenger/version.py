@@ -3,4 +3,4 @@
 Fuente única de verdad: cambiar aquí actualiza toda la aplicación.
 """
 
-__version__ = "15.1.0"
+__version__ = "15.1.1"
