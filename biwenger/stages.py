@@ -563,24 +563,28 @@ def _invest(ctx, occupied, team_max, available, cap, skip=()):
     if not cfg.INVEST or ctx.balance <= 0:
         return
     free = team_max - occupied
-    if free <= cfg.INVEST_FREE_SLOTS:
+    if free <= 0:
         return
+
+    def good(r):
+        return r.get("value", 0.0) >= cfg.INVEST_GOOD_VALUE and r.get("p_start", 0.0) >= MIN_P_START_BUY
     cands = [r for r in ctx.free_market
              if r["status"] == "ok" and r["position"] in POS_NAMES
              and r["id"] not in ctx.pending_ids and r["id"] not in ctx.squad_ids
              and r["id"] not in skip
              and r.get("trend", 0.0) >= cfg.INVEST_MIN_TREND and r["price"] >= cfg.INVEST_MIN_PRICE]
-    cands.sort(key=lambda r: r["trend"], reverse=True)
+    cands.sort(key=lambda r: (good(r), r["trend"]), reverse=True)
     done = 0
     for r in cands:
-        if done >= cfg.MAX_INVEST_BUYS or free - done <= cfg.INVEST_FREE_SLOTS \
-                or not ctx.can_write(LINEUP_RESERVE):
+        if done >= cfg.MAX_INVEST_BUYS or free - done <= 0 or not ctx.can_write(LINEUP_RESERVE):
             break
+        if not good(r) and free - done <= cfg.INVEST_FREE_SLOTS:
+            continue
         price = r["price"]
         mult = BID_MID if r["trend"] >= 2 * cfg.INVEST_MIN_TREND else BID_LOW
         bid = min(int(price * mult), int(price * MAX_BID_PCT)) + (1 if BID_PLUS_ONE else 0)
         bid = cap(bid, price)
-        if bid > available * cfg.INVEST_MAX_PCT:
+        if bid > available * (cfg.INVEST_GOOD_PCT if good(r) else cfg.INVEST_MAX_PCT):
             continue
         print(f"     📈 Inversión: {r['name']} ({POS_NAMES.get(r['position'], '?')}) mercado €{price:,} · "
               f"precio {r['trend']*100:+.1f} %/día · puja €{bid:,}")

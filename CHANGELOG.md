@@ -2,6 +2,11 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones [SemVer](https://semver.org/lang/es/).
 
+## [15.2.0] - 2026-12-23
+
+### Cambiado
+- **Inversión con calidad.** Un jugador que sube ≥ 2 %/día y además tiene valor ≥ 3,8 y es titular puede usar hasta el 90 % del disponible y el último hueco (`INVEST_GOOD_VALUE`, `INVEST_GOOD_PCT`). El resto mantiene los límites de antes (50 % y un hueco libre).
+
 ## [15.1.1] - 2026-12-23
 
 ### Arreglado

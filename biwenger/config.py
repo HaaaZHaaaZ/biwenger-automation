@@ -160,6 +160,10 @@ INVEST_MIN_TREND = env_float("BIWENGER_INVEST_MIN_TREND", 0.02)   # ≥2 %/día
 INVEST_MIN_PRICE = env_int("BIWENGER_INVEST_MIN_PRICE", 300000)
 INVEST_MAX_PCT = env_float("BIWENGER_INVEST_MAX_PCT", 0.5)        # parte del disponible por operación
 INVEST_FREE_SLOTS = env_int("BIWENGER_INVEST_FREE_SLOTS", 1)      # huecos que se dejan libres para el once
+# Inversión en alguien que además sirve para jugar (valor y titularidad altos): puede usar casi todo
+# el disponible y el último hueco. Subir de precio sin jugar no basta (Llorente, dic. 2026).
+INVEST_GOOD_VALUE = env_float("BIWENGER_INVEST_GOOD_VALUE", 3.8)
+INVEST_GOOD_PCT = env_float("BIWENGER_INVEST_GOOD_PCT", 0.9)
 MAX_INVEST_BUYS = env_int("BIWENGER_MAX_INVEST_BUYS", 1)
 # Días de bloqueo tras comprar si la API no devuelve owner.lockedUntil (en esta liga son 7).
 HOLD_DAYS = env_float("BIWENGER_HOLD_DAYS", 7)

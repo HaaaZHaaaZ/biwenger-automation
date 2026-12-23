@@ -202,3 +202,18 @@ def test_alineacion_actual_puntua_por_hueco(monkeypatch):
     c.lineup_info = {"type": c.opt_type}
     det = c.opt_detail
     assert stages._current_lineup_total(c, c.opt_type) == pytest.approx(det["total"], abs=1e-3)
+
+
+@pytest.mark.parametrize("value,p_start,buys", [(4.2, 1.0, True), (1.0, 1.0, False), (4.2, 0.4, False)])
+def test_inversion_solo_apura_saldo_y_ultimo_hueco_si_ademas_es_bueno(monkeypatch, value, p_start, buys):
+    sube = _p(4, 2, "Sube", price=4_280_000)
+    sube["priceIncrement"] = 110_000
+    c, bids = _buy_ctx(monkeypatch, {"98": sube})
+    c.free_market[0].update(value=value, p_start=p_start, trend=0.026)
+    cap = lambda bid, price: bid
+    stages._invest(c, 15, 16, 5_940_000, cap)      # 15 de 16 y puja del 75 % del disponible
+    assert bool(bids) is buys
+    bids.clear()
+    stages._invest(c, 16, 16, 5_940_000, cap)      # sin hueco, nunca
+    stages._invest(c, 15, 16, 4_500_000, cap)      # por encima del 90 %, tampoco
+    assert bids == []
